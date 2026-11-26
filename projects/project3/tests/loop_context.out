@@ -1,0 +1,2 @@
+tests/loop_context.c:3: error: break statement is not inside a loop
+tests/loop_context.c:8: error: continue statement is not inside a loop

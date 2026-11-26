@@ -1,0 +1,12 @@
+tests/ptr_op.c:9: error: lvalue is not assignable
+tests/ptr_op.c:13: error: cannot take the address of an rvalue
+tests/ptr_op.c:15: error: incompatible types for assignment operation
+tests/ptr_op.c:16: error: invalid operands to binary expression
+tests/ptr_op.c:17: error: invalid argument type to unary expression
+tests/ptr_op.c:18: error: invalid argument type to unary expression
+tests/ptr_op.c:20: error: incompatible types for assignment operation
+tests/ptr_op.c:21: error: incompatible types for assignment operation
+tests/ptr_op.c:23: error: incompatible types for assignment operation
+tests/ptr_op.c:24: error: invalid argument type to unary expression
+tests/ptr_op.c:25: error: invalid argument type to unary expression
+tests/ptr_op.c:27: error: types are not comparable in binary expression
