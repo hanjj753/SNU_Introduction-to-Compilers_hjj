@@ -1,0 +1,5 @@
+student-tests/invalid1.c:4: error: redeclaration
+student-tests/invalid1.c:15: error: break statement is not inside a loop
+student-tests/invalid1.c:24: error: continue statement is not inside a loop
+student-tests/invalid1.c:27: error: incompatible types for assignment operation
+student-tests/invalid1.c:28: error: use of undeclared identifier
