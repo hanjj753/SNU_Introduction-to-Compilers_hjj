@@ -65,9 +65,6 @@ struct decl *make_ptr(struct decl *target);
 struct decl *make_func(struct decl *returntype);
 struct decl *make_const(struct decl *type, int value);
 
-extern struct decl *inttype;
-extern struct decl *chartype;
-
 void semantic_init(void);
 
 int is_assignable(const struct decl *d);
@@ -95,6 +92,20 @@ struct decl *check_indirection(struct decl *operand, int line);
 struct decl *make_array(struct decl *element_type, int count);
 struct decl *check_subscript(
     struct decl *array, struct decl *index, int line);
+
+struct struct_context {
+    struct ste *tag;
+    int is_new;
+};
+
+struct struct_context *begin_struct(const char *name, int line);
+struct decl *end_struct(struct struct_context *context);
+struct decl *lookup_struct(const char *name, int line);
+
+struct decl *check_member(
+    struct decl *base, const char *name, int through_pointer, int line);
+
+
 
 #endif
 

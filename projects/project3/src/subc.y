@@ -62,10 +62,12 @@ static void declare_array(struct decl *base, int is_pointer,
   int   intVal;
   char  *stringVal;
   struct decl *declVal;
+  struct struct_context *structVal;
 }
 
 //%type — 특정 문법 기호가 어느 선택지를 사용하는지 지정
-%type<declVal> unary binary expr expr_e type_specifier;
+%type<declVal> unary binary expr expr_e type_specifier struct_specifier;
+%type<structVal> struct_head;
 %type<intVal> pointers;
 
 /* Tokens and Types */
@@ -127,15 +129,20 @@ type_specifier
     $$ = strcmp($1, "int") == 0 ? inttype : chartype;
   }
   | struct_specifier    {
-    $$ = NULL;
+    $$ = $1;
   }
   ;
 
+struct_head
+  : STRUCT ID '{'
+    { $$ = begin_struct($2, @2.first_line); }
+  ;
+
 struct_specifier
-  : STRUCT ID '{' scope_begin def_list '}'
-    { pop_scope(); }
+  : struct_head def_list '}'
+    { $$ = end_struct($1); }
   | STRUCT ID
-    { }
+    { $$ = lookup_struct($2, @2.first_line); }
   ;
 
 scope_begin
@@ -272,8 +279,8 @@ unary
   | '&' unary                           { $$ = check_addressof($2, @1.first_line); }
   | '*' unary %prec '!'                  { $$ = check_indirection($2, @1.first_line); }
   | unary '[' expr ']' %prec STRUCTOP   { $$ = check_subscript($1, $3, @2.first_line); }
-  | unary '.' ID %prec STRUCTOP         { $$ = NULL; }
-  | unary STRUCTOP ID                   { $$ = NULL; }
+  | unary '.' ID %prec STRUCTOP         { $$ = check_member($1, $3, 0, @2.first_line); }
+  | unary STRUCTOP ID                   { $$ = check_member($1, $3, 1, @2.first_line); }
   | unary '(' args ')' %prec STRUCTOP   { $$ = NULL; }
   | unary '(' ')'                       { $$ = NULL; }
   | SYM_NULL   {

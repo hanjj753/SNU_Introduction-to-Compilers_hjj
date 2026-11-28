@@ -3,6 +3,7 @@
 
 static struct ste *top = NULL;
 static struct scope *scope_top = NULL;
+static struct ste *struct_tags = NULL; // struct 이름들만 모음
 struct decl *inttype = NULL;
 struct decl *chartype = NULL;
 struct decl *nulltype = NULL;
@@ -352,3 +353,141 @@ struct decl *check_subscript(
 
     return type->elementvar;
 }
+
+static struct ste *find_struct_tag(const char *name)
+{ // struct 자체를 찾는 함수
+    for (struct ste *p = struct_tags; p != NULL; p = p->prev) {
+        if (strcmp(p->name, name) == 0)
+            return p;
+    }
+    return NULL;
+}
+
+struct decl *lookup_struct(const char *name, int line) {
+
+    struct ste *tag = find_struct_tag(name);
+    if (tag == NULL || tag->decl == NULL) {
+        error_incomplete(line);
+        return NULL;
+    }
+
+    return tag->decl;
+}
+
+struct struct_context *begin_struct(const char *name, int line) {
+    
+    struct struct_context *context = malloc(sizeof *context);
+    if (context == NULL) fail("cannot allocate struct context");
+
+    context->tag = find_struct_tag(name);
+    context->is_new = context->tag == NULL;
+
+    if (context->is_new) {
+
+        struct ste *tag = malloc(sizeof *tag);
+        if (tag == NULL) fail("cannot allocate struct tag");
+
+        tag->name = name;
+        tag->decl = NULL; //뒤에 struct 들어가서 field 추가할 예정
+        tag->prev = struct_tags; // struct_tags에 struct 저장
+        struct_tags = tag;
+
+        context->tag = tag;
+    } else {
+        error_redeclaration(line);
+    }
+
+    push_scope();
+    return context;
+}
+
+static struct ste *pop_member_scope(void) {
+    // struct를 나갈 때 field의 ste만 꺼내는 용도
+
+    struct ste *fields = top;
+    struct ste *boundary = scope_top->saved_top; // 현재scope의 시작 지점
+
+    if (fields == boundary) fields = NULL;
+    else {
+        struct ste *last = fields;
+        while (last->prev != boundary) last = last->prev;
+        last->prev = NULL;
+    }
+
+    pop_scope();
+    return fields;
+}
+
+static void discard_fields(struct ste *fields) {
+    
+    while (fields != NULL) {
+        struct ste *next = fields->prev;
+        struct decl *d = fields->decl;
+        struct decl *type = d->type;
+
+        if (type->typeclass == TYPE_ARRAY) {
+            struct decl *element = type->elementvar->type;
+            free(type->elementvar);
+            free(type);
+            type = element; // 뒤에서 type가 ptr인지 확인
+        }
+
+        if (type->typeclass == TYPE_PTR)
+            free(type);
+
+        free(d);
+        free(fields);
+        fields = next;
+    }
+}
+
+struct decl *end_struct(struct struct_context *context) {
+
+    struct ste *fields = pop_member_scope();
+    struct decl *type = context->tag->decl;
+
+    if (context->is_new) {
+        type = make_type(TYPE_STRUCT);
+        type->fieldlist = fields;
+        context->tag->decl = type;
+    } else {
+        discard_fields(fields);
+    }
+
+    free(context);
+    return type;
+}
+
+struct decl *check_member(
+    struct decl *base, const char *name, int through_pointer, int line)
+{
+    if (base == NULL) return NULL;
+
+    struct decl *type = base->type;
+
+    if(through_pointer) {
+        if (type == NULL || type->typeclass != TYPE_PTR || 
+            type->ptrto == NULL || type->ptrto->typeclass != TYPE_STRUCT) {
+            error_structp(line);
+            return NULL;
+        }
+
+        type = type->ptrto;
+    } else if (type == NULL || type->typeclass != TYPE_STRUCT) {
+        error_struct(line);
+        return NULL;
+    }
+
+    for (struct ste *p = type->fieldlist; p != NULL; p=p->prev) {
+        if(strcmp(p->name, name) == 0) {
+            if ( through_pointer || is_assignable(base)) 
+                return p->decl; // 위에껀 struct 안의 TYPE_VAR
+            
+            return make_const(p->decl->type, 0); // 얘는 unassignable 이기에 const
+        }
+    }
+
+    error_member(line);
+    return NULL;
+}
+
