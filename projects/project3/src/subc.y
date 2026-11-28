@@ -63,12 +63,14 @@ static void declare_array(struct decl *base, int is_pointer,
   char  *stringVal;
   struct decl *declVal;
   struct struct_context *structVal;
+  struct argument *argsVal;
 }
 
 //%type — 특정 문법 기호가 어느 선택지를 사용하는지 지정
 %type<declVal> unary binary expr expr_e type_specifier struct_specifier;
 %type<structVal> struct_head;
 %type<intVal> pointers;
+%type<argsVal> args;
 
 /* Tokens and Types */
 %token            STRUCT RETURN SYM_NULL IF ELSE WHILE FOR BREAK CONTINUE LOGICAL_OR LOGICAL_AND RELOP EQUOP INCOP DECOP STRUCTOP
@@ -151,28 +153,17 @@ scope_begin
 
 func_head 
   : type_specifier pointers ID '(' {
-
-    if ($1 != NULL) {
-      struct decl *ret = $2 ? make_ptr($1) : $1;
-      struct decl *f = make_func(ret);
-
-      if (!declare($3, f, @3.first_line)) {
-        free(f);
-        if ($2) free(ret);
-      }
-    }
-
-    push_scope();
+    begin_function($1, $2, $3, @3.first_line);
   }
 
 func_decl
-  : func_head ')'                    { }
-  | func_head param_list ')'         { }
+  : func_head ')'                    { save_parameters(); }
+  | func_head param_list ')'         { save_parameters(); }
   ;
 
 function_body
   : '{' def_list stmt_list '}'
-    { pop_scope(); }
+    { end_function(); }
   ;
 
 pointers
@@ -227,7 +218,7 @@ stmt_list
 stmt
   : expr ';'                                              { }
   | compound_stmt                                         { }
-  | RETURN expr ';'                                       { }
+  | RETURN expr ';'    { check_return($2, @1.first_line);}
   | ';'                                                   { }
   | IF '(' expr ')' stmt  %prec IF_WITHOUT_ELSE           { }
   | IF '(' expr ')' stmt ELSE stmt                        { }
@@ -281,8 +272,8 @@ unary
   | unary '[' expr ']' %prec STRUCTOP   { $$ = check_subscript($1, $3, @2.first_line); }
   | unary '.' ID %prec STRUCTOP         { $$ = check_member($1, $3, 0, @2.first_line); }
   | unary STRUCTOP ID                   { $$ = check_member($1, $3, 1, @2.first_line); }
-  | unary '(' args ')' %prec STRUCTOP   { $$ = NULL; }
-  | unary '(' ')'                       { $$ = NULL; }
+  | unary '(' args ')' %prec STRUCTOP   { $$ = check_call($1, $3, @2.first_line); }
+  | unary '(' ')'                       { $$ = check_call($1, NULL, @2.first_line); }
   | SYM_NULL   {
      $$ = make_const(nulltype, 0);
     }
@@ -290,8 +281,10 @@ unary
 
 
 args
-  : expr                                                  { }
-  | args ',' expr                                         { }
+  : expr
+    { $$ = make_argument($1, NULL); }
+  | args ',' expr
+    { $$ = make_argument($3, $1); }
   ;
 
 %%

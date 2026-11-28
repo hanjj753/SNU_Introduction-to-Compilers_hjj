@@ -96,8 +96,9 @@ union YYSTYPE
   char  *stringVal;
   struct decl *declVal;
   struct struct_context *structVal;
+  struct argument *argsVal;
 
-#line 101 "subc.tab.h"
+#line 102 "subc.tab.h"
 
 };
 typedef union YYSTYPE YYSTYPE;

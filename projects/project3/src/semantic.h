@@ -105,7 +105,23 @@ struct decl *lookup_struct(const char *name, int line);
 struct decl *check_member(
     struct decl *base, const char *name, int through_pointer, int line);
 
+struct argument {
+    struct decl *value;
+    struct argument *next;
+};
 
+void begin_function(
+    struct decl *base, int is_pointer, const char *name, int line);
+void save_parameters(void);
+void end_function(void);
+
+struct argument *make_argument(
+    struct decl *value, struct argument *next);
+
+struct decl *check_call(
+    struct decl *callee, struct argument *args, int line);
+
+void check_return(struct decl *value, int line);
 
 #endif
 

@@ -4,6 +4,8 @@
 static struct ste *top = NULL;
 static struct scope *scope_top = NULL;
 static struct ste *struct_tags = NULL; // struct 이름들만 모음
+static struct decl *current_function = NULL;
+static int current_function_registered = 0;
 struct decl *inttype = NULL;
 struct decl *chartype = NULL;
 struct decl *nulltype = NULL;
@@ -491,3 +493,136 @@ struct decl *check_member(
     return NULL;
 }
 
+void begin_function(
+    struct decl *base, int is_pointer, const char *name, int line)
+{
+    struct decl *type = NULL;
+    if (base != NULL) type = is_pointer ? make_ptr(base) : base;
+
+    current_function = make_func(type);
+    current_function_registered =
+        type != NULL && declare(name, current_function, line);
+    //declare 에서 알아서 error redeclaration 처리
+
+    push_scope();
+}
+
+void save_parameters(void) {
+
+    struct ste *last = NULL;
+
+    // parameter에 있는 것들 꺼내서 formals에 저장
+    for (struct ste *p = top; p != scope_top->saved_top; p = p->prev) {
+        struct ste *entry = malloc(sizeof *entry);
+        if (entry == NULL) fail("cannot allocate formal parameter");
+    
+        entry->name = p->name;
+        entry->decl = p->decl;
+        entry->prev = NULL;
+        if (last == NULL) current_function->formals=entry;
+        else last->prev = entry;
+
+        last = entry;
+    }
+}
+
+void end_function(void) {
+
+    pop_scope();
+
+    if (!current_function_registered) { // 등록할 떄 오류난 함수 정리
+        struct ste *p = current_function->formals;
+
+        while(p != NULL) {
+            struct ste *next = p->prev;
+            free(p);
+            p = next;
+        }
+        
+        struct decl *type = current_function->returntype;
+        if (type != NULL && type->typeclass == TYPE_PTR)
+            free(type);
+
+        free(current_function);
+    } // 오류 안 난 함수들은 쓰는 함수들이니깐 프로그램 끝날 때 정리
+
+    current_function = NULL;
+    current_function_registered = 0;
+}
+
+static int accepts_value(
+    const struct decl *target, const struct decl *value)
+{ //target은 TYPE
+    if(target == NULL || value == NULL || value->type == NULL) return 0;
+
+    if(target->typeclass == TYPE_PTR && 
+        value->type->typeclass == TYPE_NULL) return 1; //null ptr
+
+    return same_type(target, value->type);
+}
+
+struct argument *make_argument(
+    struct decl *value, struct argument *next) {
+    
+    struct argument *arg = malloc(sizeof *arg);
+    if(arg == NULL) fail("cannot allocate argument");
+
+    arg->value = value;
+    arg->next = next;
+    return arg;
+}
+
+static int arguments_match( // function을 사용할 떄 arg랑 등록된거랑 같은지 확인
+    const struct decl *function, const struct argument *args) {
+
+    const struct ste *formal = function->formals;
+    
+    while(formal != NULL && args != NULL) {
+        if(!accepts_value(formal->decl->type, args->value)) return 0;
+
+        formal = formal->prev;
+        args = args->next;
+    }
+
+    return formal == NULL && args == NULL;
+}
+
+struct decl *check_call(
+    struct decl *callee, struct argument *args, int line)
+{
+    int invalid = callee == NULL; //callee나 args 중 null이면 invalid
+    for (struct argument *p = args; p != NULL; p = p->next) {
+        if (p->value == NULL)
+            invalid = 1;
+    }
+
+    struct decl *result = NULL;
+
+    if(!invalid) { //정상이면
+        if (callee->declclass != DECL_FUNC) {
+            error_function(line);
+        } else if (!arguments_match(callee, args)) {
+            error_arguments(line);
+        } else {
+            result = make_const(callee->returntype, 0);
+        }
+    }
+
+    while(args != NULL) {
+        struct argument *next = args->next;
+        free(args);
+        args = next;
+    }
+
+    return result;
+}
+
+void check_return(struct decl *value, int line) {
+
+    if(value == NULL || current_function == NULL ||
+        current_function->returntype == NULL)
+        return;
+    
+    if(!accepts_value(current_function->returntype, value)) 
+        error_return(line);
+}
