@@ -1,0 +1,2 @@
+tests/array_return.c:4: error: incompatible return types
+tests/array_return.c:9: error: array subscript is not an integer

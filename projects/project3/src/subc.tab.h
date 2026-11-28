@@ -45,7 +45,7 @@
 extern int yydebug;
 #endif
 /* "%code requires" blocks.  */
-#line 52 "subc.y"
+#line 55 "subc.y"
  //생성되는 subc.tab.h에서도 의미 분석 자료구조를 알 수 있게 해.
 #include "semantic.h"
 
@@ -90,7 +90,7 @@ extern int yydebug;
 #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
 union YYSTYPE
 {
-#line 61 "subc.y"
+#line 64 "subc.y"
  //%union — 문법 기호가 전달할 수 있는 값의 종류 - algebraic data type
   int   intVal;
   char  *stringVal;

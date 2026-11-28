@@ -5,14 +5,16 @@ static struct ste *top = NULL;
 static struct scope *scope_top = NULL;
 static struct ste *struct_tags = NULL; // struct 이름들만 모음
 static struct decl *current_function = NULL;
-static int current_function_registered = 0;
+// static int current_function_registered = 0;
+static int loop_depth = 0;
+static struct allocation *allocations = NULL;
 struct decl *inttype = NULL;
 struct decl *chartype = NULL;
 struct decl *nulltype = NULL;
 
 void push_scope(void) {
     
-    struct scope *s = malloc(sizeof *s);
+    struct scope *s = semantic_alloc(sizeof *s);
     if (s == NULL) fail("cannot allocate scope");
 
     s->saved_top = top;
@@ -24,7 +26,6 @@ void pop_scope() {
     struct scope *s = scope_top;
     top = s->saved_top;
     scope_top = s->prev;
-    free(s);
 }
 
 struct decl *lookup_current(const char *name) { // 현재 scope에서 name 찾기
@@ -57,7 +58,7 @@ int declare(const char *name, struct decl *d, int line) {
         return 0;
     }
 
-    struct ste *entry = malloc(sizeof *entry);
+    struct ste *entry = semantic_alloc(sizeof *entry);
     if (entry == NULL) fail("cannot allocate symbol table entry");
 
     entry->name = name;
@@ -70,7 +71,7 @@ int declare(const char *name, struct decl *d, int line) {
 
 struct decl *make_type(TypeClass kind) {
 
-    struct decl *type = calloc(1, sizeof *type); //calloc은 0으로 초기화
+    struct decl *type = semantic_alloc(sizeof *type); //calloc은 0으로 초기화
     if (type == NULL) fail("cannot allocate type decl");
 
     type->declclass = DECL_TYPE;
@@ -81,7 +82,7 @@ struct decl *make_type(TypeClass kind) {
 
 struct decl *make_var(struct decl *type) {
 
-    struct decl *t = calloc(1, sizeof *t);
+    struct decl *t = semantic_alloc(sizeof *t);
     if (t == NULL) fail("cannot allocate var decl");
 
     t->declclass = DECL_VAR;
@@ -92,7 +93,7 @@ struct decl *make_var(struct decl *type) {
 
 struct decl *make_ptr(struct decl *target) { // PTR의 TYPE
 
-    struct decl *t = calloc(1, sizeof *t);
+    struct decl *t = semantic_alloc(sizeof *t);
     if (t == NULL) fail("cannot allocate ptr decl");
 
     t->declclass = DECL_TYPE;
@@ -104,7 +105,7 @@ struct decl *make_ptr(struct decl *target) { // PTR의 TYPE
 
 struct decl *make_func(struct decl *returntype) {
 
-    struct decl *f = calloc(1, sizeof *f);
+    struct decl *f = semantic_alloc(sizeof *f);
     if (f == NULL)
         fail("cannot allocate function decl");
 
@@ -116,7 +117,7 @@ struct decl *make_func(struct decl *returntype) {
 
 struct decl *make_const(struct decl *type, int value) {
 
-    struct decl *f = calloc(1, sizeof *f);
+    struct decl *f = semantic_alloc(sizeof *f);
     if (f == NULL)
         fail("cannot allocate const decl");
 
@@ -378,7 +379,7 @@ struct decl *lookup_struct(const char *name, int line) {
 
 struct struct_context *begin_struct(const char *name, int line) {
     
-    struct struct_context *context = malloc(sizeof *context);
+    struct struct_context *context = semantic_alloc(sizeof *context);
     if (context == NULL) fail("cannot allocate struct context");
 
     context->tag = find_struct_tag(name);
@@ -386,7 +387,7 @@ struct struct_context *begin_struct(const char *name, int line) {
 
     if (context->is_new) {
 
-        struct ste *tag = malloc(sizeof *tag);
+        struct ste *tag = semantic_alloc(sizeof *tag);
         if (tag == NULL) fail("cannot allocate struct tag");
 
         tag->name = name;
@@ -420,28 +421,28 @@ static struct ste *pop_member_scope(void) {
     return fields;
 }
 
-static void discard_fields(struct ste *fields) {
+// static void discard_fields(struct ste *fields) {
     
-    while (fields != NULL) {
-        struct ste *next = fields->prev;
-        struct decl *d = fields->decl;
-        struct decl *type = d->type;
+//     while (fields != NULL) {
+//         struct ste *next = fields->prev;
+//         struct decl *d = fields->decl;
+//         struct decl *type = d->type;
 
-        if (type->typeclass == TYPE_ARRAY) {
-            struct decl *element = type->elementvar->type;
-            free(type->elementvar);
-            free(type);
-            type = element; // 뒤에서 type가 ptr인지 확인
-        }
+//         if (type->typeclass == TYPE_ARRAY) {
+//             struct decl *element = type->elementvar->type;
+//             free(type->elementvar);
+//             free(type);
+//             type = element; // 뒤에서 type가 ptr인지 확인
+//         }
 
-        if (type->typeclass == TYPE_PTR)
-            free(type);
+//         if (type->typeclass == TYPE_PTR)
+//             free(type);
 
-        free(d);
-        free(fields);
-        fields = next;
-    }
-}
+//         free(d);
+//         free(fields);
+//         fields = next;
+//     }
+// }
 
 struct decl *end_struct(struct struct_context *context) {
 
@@ -452,11 +453,11 @@ struct decl *end_struct(struct struct_context *context) {
         type = make_type(TYPE_STRUCT);
         type->fieldlist = fields;
         context->tag->decl = type;
-    } else {
-        discard_fields(fields);
-    }
+    } 
+    // else {
+    //     discard_fields(fields);
+    // }
 
-    free(context);
     return type;
 }
 
@@ -496,13 +497,16 @@ struct decl *check_member(
 void begin_function(
     struct decl *base, int is_pointer, const char *name, int line)
 {
+    loop_depth = 0;
+
     struct decl *type = NULL;
     if (base != NULL) type = is_pointer ? make_ptr(base) : base;
 
     current_function = make_func(type);
-    current_function_registered =
-        type != NULL && declare(name, current_function, line);
+    // current_function_registered =
+    //     type != NULL && declare(name, current_function, line);
     //declare 에서 알아서 error redeclaration 처리
+    if(type != NULL) declare(name, current_function, line);
 
     push_scope();
 }
@@ -513,7 +517,7 @@ void save_parameters(void) {
 
     // parameter에 있는 것들 꺼내서 formals에 저장
     for (struct ste *p = top; p != scope_top->saved_top; p = p->prev) {
-        struct ste *entry = malloc(sizeof *entry);
+        struct ste *entry = semantic_alloc(sizeof *entry);
         if (entry == NULL) fail("cannot allocate formal parameter");
     
         entry->name = p->name;
@@ -530,24 +534,25 @@ void end_function(void) {
 
     pop_scope();
 
-    if (!current_function_registered) { // 등록할 떄 오류난 함수 정리
-        struct ste *p = current_function->formals;
+    // if (!current_function_registered) { // 등록할 떄 오류난 함수 정리
+    //     struct ste *p = current_function->formals;
 
-        while(p != NULL) {
-            struct ste *next = p->prev;
-            free(p);
-            p = next;
-        }
+    //     while(p != NULL) {
+    //         struct ste *next = p->prev;
+    //         free(p);
+    //         p = next;
+    //     }
         
-        struct decl *type = current_function->returntype;
-        if (type != NULL && type->typeclass == TYPE_PTR)
-            free(type);
+    //     struct decl *type = current_function->returntype;
+    //     if (type != NULL && type->typeclass == TYPE_PTR)
+    //         free(type);
 
-        free(current_function);
-    } // 오류 안 난 함수들은 쓰는 함수들이니깐 프로그램 끝날 때 정리
+    //     free(current_function);
+    // } // 오류 안 난 함수들은 쓰는 함수들이니깐 프로그램 끝날 때 정리
 
     current_function = NULL;
-    current_function_registered = 0;
+    // current_function_registered = 0;
+    loop_depth = 0;
 }
 
 static int accepts_value(
@@ -564,7 +569,7 @@ static int accepts_value(
 struct argument *make_argument(
     struct decl *value, struct argument *next) {
     
-    struct argument *arg = malloc(sizeof *arg);
+    struct argument *arg = semantic_alloc(sizeof *arg);
     if(arg == NULL) fail("cannot allocate argument");
 
     arg->value = value;
@@ -608,11 +613,11 @@ struct decl *check_call(
         }
     }
 
-    while(args != NULL) {
-        struct argument *next = args->next;
-        free(args);
-        args = next;
-    }
+    // while(args != NULL) {
+    //     struct argument *next = args->next;
+    //     free(args);
+    //     args = next;
+    // }
 
     return result;
 }
@@ -625,4 +630,62 @@ void check_return(struct decl *value, int line) {
     
     if(!accepts_value(current_function->returntype, value)) 
         error_return(line);
+}
+
+void enter_loop(void) {
+    ++loop_depth;
+}
+
+void leave_loop(void) {
+    --loop_depth;
+}
+
+void check_break(int line) {
+    if (loop_depth == 0)
+        error_break(line);
+}
+
+void check_continue(int line) {
+    if (loop_depth == 0)
+        error_continue(line);
+}
+
+struct allocation {
+    void *ptr;
+    struct allocation *next;
+};
+
+void *semantic_alloc(size_t size) {
+    void *ptr = calloc(1, size);
+    if (ptr == NULL) fail("cannot allocate semantic object");
+
+    struct allocation *entry = malloc(sizeof *entry);
+    if (entry == NULL) {
+        free(ptr);
+        fail("cannot track semantic allocation");
+    }
+
+    entry->ptr = ptr;
+    entry->next = allocations;
+    allocations = entry;
+
+    return ptr;
+}
+
+void semantic_destroy(void) {
+    
+    while (allocations != NULL) {
+        struct allocation *entry = allocations;
+        allocations = entry->next;
+
+        free(entry->ptr);
+        free(entry);
+    }
+
+    top = NULL;
+    scope_top = NULL;
+    struct_tags = NULL;
+    current_function = NULL;
+    loop_depth = 0;
+    inttype = chartype = nulltype = NULL;
 }

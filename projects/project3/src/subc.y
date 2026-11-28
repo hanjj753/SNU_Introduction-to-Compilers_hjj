@@ -18,11 +18,12 @@ static void declare_variable(struct decl *base, int is_pointer,
 
     struct decl *type = is_pointer ? make_ptr(base) : base;
     struct decl *d = make_var(type);
+    declare(name, d, line);
 
-    if (!declare(name, d, line)) {
-        free(d);
-        if (is_pointer) free(type);
-    }
+    // if (!declare(name, d, line)) {
+    //     free(d);
+    //     if (is_pointer) free(type);
+    // }
 }
 
 static void declare_array(struct decl *base, int is_pointer,
@@ -34,13 +35,15 @@ static void declare_array(struct decl *base, int is_pointer,
     struct decl *type = make_array(element, count);
     struct decl *d = make_const(type, 0);
 
-    if (!declare(name, d, line)) {
-        free(d);
-        free(type->elementvar);
-        free(type);
+    declare(name, d, line);
 
-        if (is_pointer) free(element);
-    }
+    // if (!declare(name, d, line)) {
+    //     free(d);
+    //     free(type->elementvar);
+    //     free(type);
+
+    //     if (is_pointer) free(element);
+    // }
 }
 
 /* Reuse your completed Project 2 parser and precedence declarations.
@@ -107,7 +110,7 @@ static void declare_array(struct decl *base, int is_pointer,
  * Use token locations (e.g. @2.first_line) with the supplied error helpers.
  */
 program
-  : ext_def_list                                           { }
+  : ext_def_list            { semantic_destroy(); }
   ;
 
 ext_def_list
@@ -149,6 +152,11 @@ struct_specifier
 
 scope_begin
   : %empty { push_scope(); }
+  ;
+
+loop_begin
+  : %empty
+    { enter_loop(); }
   ;
 
 func_head 
@@ -222,10 +230,22 @@ stmt
   | ';'                                                   { }
   | IF '(' expr ')' stmt  %prec IF_WITHOUT_ELSE           { }
   | IF '(' expr ')' stmt ELSE stmt                        { }
-  | WHILE '(' expr ')' stmt                               { }
-  | FOR '(' expr_e ';' expr_e ';' expr_e ')' stmt         { }
-  | BREAK ';'                                             { }
-  | CONTINUE ';'                                          { }
+  | WHILE '(' expr ')' loop_begin stmt
+    {
+        leave_loop();
+    }
+  | FOR '(' expr_e ';' expr_e ';' expr_e ')' loop_begin stmt
+    {
+        leave_loop();
+    }
+  | BREAK ';'
+    {
+        check_break(@1.first_line);
+    }
+  | CONTINUE ';'
+    {
+        check_continue(@1.first_line);
+    }
   ;
 
 expr_e

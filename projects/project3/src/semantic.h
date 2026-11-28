@@ -1,5 +1,6 @@
 #ifndef SEMANTIC_H
 #define SEMANTIC_H
+#include <stddef.h>
 
 extern struct decl *inttype;
 extern struct decl *chartype;
@@ -122,6 +123,14 @@ struct decl *check_call(
     struct decl *callee, struct argument *args, int line);
 
 void check_return(struct decl *value, int line);
+
+void enter_loop(void);
+void leave_loop(void);
+void check_break(int line);
+void check_continue(int line);
+
+void *semantic_alloc(size_t size);
+void semantic_destroy(void);
 
 #endif
 

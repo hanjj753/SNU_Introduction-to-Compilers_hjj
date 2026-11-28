@@ -1,0 +1,5 @@
+tests/str_op.c:17: error: redeclaration
+tests/str_op.c:35: error: incompatible types for assignment operation
+tests/str_op.c:39: error: incompatible types for assignment operation
+tests/str_op.c:41: error: incompatible types for assignment operation
+tests/str_op.c:44: error: incompatible types for assignment operation

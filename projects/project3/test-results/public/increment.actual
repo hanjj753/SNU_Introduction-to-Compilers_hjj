@@ -1,0 +1,4 @@
+tests/increment.c:8: error: lvalue is not assignable
+tests/increment.c:9: error: lvalue is not assignable
+tests/increment.c:10: error: invalid argument type to unary expression
+tests/increment.c:11: error: cannot take the address of an rvalue
