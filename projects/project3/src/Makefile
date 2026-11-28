@@ -10,7 +10,7 @@ YFLAGS = -d -v
 # Add helper objects here as in Project 1.
 SCANNER_OBJECTS = lex.yy.o
 HASH_OBJECTS = hash.o
-PARSER_OBJECTS = subc.tab.o
+PARSER_OBJECTS = subc.tab.o semantic.o
 OBJECTS = $(sort $(SCANNER_OBJECTS) $(HASH_OBJECTS) $(PARSER_OBJECTS) driver.o diagnostics.o)
 
 .PHONY: all clean

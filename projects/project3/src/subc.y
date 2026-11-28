@@ -9,6 +9,39 @@
 %{
 /* Prologue section */
 #include "subc.h"
+#include "semantic.h"
+
+static void declare_variable(struct decl *base, int is_pointer, 
+                            const char *name, int line) 
+{
+    if (base == NULL) return;
+
+    struct decl *type = is_pointer ? make_ptr(base) : base;
+    struct decl *d = make_var(type);
+
+    if (!declare(name, d, line)) {
+        free(d);
+        if (is_pointer) free(type);
+    }
+}
+
+static void declare_array(struct decl *base, int is_pointer,
+                          const char *name, int count, int line)
+{
+  if (base == NULL) return;
+
+    struct decl *element = is_pointer ? make_ptr(base) : base;
+    struct decl *type = make_array(element, count);
+    struct decl *d = make_const(type, 0);
+
+    if (!declare(name, d, line)) {
+        free(d);
+        free(type->elementvar);
+        free(type);
+
+        if (is_pointer) free(element);
+    }
+}
 
 /* Reuse your completed Project 2 parser and precedence declarations.
  * Add your semantic data types, %type declarations, and actions.
@@ -16,12 +49,24 @@
 %}
 
 /* Bison declarations section */
+%code requires { //생성되는 subc.tab.h에서도 의미 분석 자료구조를 알 수 있게 해.
+#include "semantic.h"
+}
+
+%initial-action { //yyparse()가 파싱을 시작할 때 초기화를 한 번 실행
+  semantic_init();
+}
 
 /* yylval types */
-%union {
+%union { //%union — 문법 기호가 전달할 수 있는 값의 종류 - algebraic data type
   int   intVal;
   char  *stringVal;
+  struct decl *declVal;
 }
+
+//%type — 특정 문법 기호가 어느 선택지를 사용하는지 지정
+%type<declVal> unary binary expr expr_e type_specifier;
+%type<intVal> pointers;
 
 /* Tokens and Types */
 %token            STRUCT RETURN SYM_NULL IF ELSE WHILE FOR BREAK CONTINUE LOGICAL_OR LOGICAL_AND RELOP EQUOP INCOP DECOP STRUCTOP
@@ -66,31 +111,66 @@ ext_def_list
   | %empty                                                { }
   ;
 
-ext_def
-  : type_specifier pointers ID ';'                        { }
-  | type_specifier pointers ID '[' INTEGER_CONST ']' ';'  { }
+/* 전역변수 decl */
+ext_def 
+  : type_specifier pointers ID ';'                        {
+        declare_variable($1, $2, $3, @3.first_line);
+    }
+  | type_specifier pointers ID '[' INTEGER_CONST ']' ';'  { 
+    declare_array($1, $2, $3, $5, @3.first_line); }
   | struct_specifier ';'                                  { }
-  | func_decl compound_stmt                               { }
+  | func_decl function_body                               { }
   ;
 
 type_specifier
-  : TYPE                                                  { }
-  | struct_specifier                                      { }
+  : TYPE     {
+    $$ = strcmp($1, "int") == 0 ? inttype : chartype;
+  }
+  | struct_specifier    {
+    $$ = NULL;
+  }
   ;
 
 struct_specifier
-  : STRUCT ID '{' def_list '}'                            { }
-  | STRUCT ID                                             { }
+  : STRUCT ID '{' scope_begin def_list '}'
+    { pop_scope(); }
+  | STRUCT ID
+    { }
   ;
 
+scope_begin
+  : %empty { push_scope(); }
+  ;
+
+func_head 
+  : type_specifier pointers ID '(' {
+
+    if ($1 != NULL) {
+      struct decl *ret = $2 ? make_ptr($1) : $1;
+      struct decl *f = make_func(ret);
+
+      if (!declare($3, f, @3.first_line)) {
+        free(f);
+        if ($2) free(ret);
+      }
+    }
+
+    push_scope();
+  }
+
 func_decl
-  : type_specifier pointers ID '(' ')'                    { }
-  | type_specifier pointers ID '(' param_list ')'         { }
+  : func_head ')'                    { }
+  | func_head param_list ')'         { }
+  ;
+
+function_body
+  : '{' def_list stmt_list '}'
+    { pop_scope(); }
   ;
 
 pointers
-  : '*'                                                   { }
-  | %empty                                                { }
+  : '*'      { $$ = 1;}
+  | %empty   { $$ = 0;}
   ;
 
 /* func param */
@@ -99,9 +179,14 @@ param_list
   | param_list ',' param_decl                             { }
   ;
 
+/* 매개변수 decl */
 param_decl
-  : type_specifier pointers ID                            { }
-  | type_specifier pointers ID '[' INTEGER_CONST ']'      { }
+  : type_specifier pointers ID                            {
+    declare_variable($1, $2, $3, @3.first_line);
+   }
+  | type_specifier pointers ID '[' INTEGER_CONST ']'      {
+    declare_array($1, $2, $3, $5, @3.first_line);
+   }
   ;
 
 /* 함수 안에 지역 변수*/
@@ -110,14 +195,21 @@ def_list
   | %empty                                                { }
   ;
 
+/* 지역변수 decl */
 def
-  : type_specifier pointers ID ';'                        { }
-  | type_specifier pointers ID '[' INTEGER_CONST ']' ';'  { }
+  : type_specifier pointers ID ';'                        { 
+    declare_variable($1, $2, $3, @3.first_line); 
+    }
+  | type_specifier pointers ID '[' INTEGER_CONST ']' ';'  {
+    declare_array($1, $2, $3, $5, @3.first_line);
+   }
   ;
 
 /* 함수 안에 지역 변수 할당 외 다른 부분, 코드, return 등 */
 compound_stmt
-  : '{' def_list stmt_list '}'                            { }
+  : '{' scope_begin def_list stmt_list '}'              {
+    pop_scope();
+   }
   ;
 
 stmt_list
@@ -139,48 +231,54 @@ stmt
   ;
 
 expr_e
-  : expr                                                  { }
-  | %empty                                                { }
+  : expr        { $$ = $1;}
+  | %empty      { $$ = NULL; }
   ;
 
+/* 어떤 연산식은 NULL 값 */
 expr
-  : unary '=' expr                                       { }
-  | binary                                                { }
+  : unary '=' expr    { $$ = check_assignment($1, $3, @2.first_line);}
+  | binary            { $$ = $1; }
   ;
 
 binary
-  : binary RELOP binary                                   { }
-  | binary EQUOP binary                                   { }
-  | binary '+' binary                                     { }
-  | binary '-' binary                                     { }
-  | binary '*' binary                                     { }
-  | binary '/' binary                                     { }
-  | binary '%' binary                                     { }
-  | unary %prec '='                                       { }
-  | binary LOGICAL_AND binary                             { }
-  | binary LOGICAL_OR binary                              { }
+  : binary RELOP binary       { $$ = check_comparison($1, $3, 0, @2.first_line); }
+  | binary EQUOP binary       { $$ = check_comparison($1, $3, 1, @2.first_line); }
+  | binary '+' binary         { $$ = check_int_binary($1, $3, @2.first_line); }
+  | binary '-' binary         { $$ = check_int_binary($1, $3, @2.first_line); }
+  | binary '*' binary         { $$ = check_int_binary($1, $3, @2.first_line); }
+  | binary '/' binary         { $$ = check_int_binary($1, $3, @2.first_line); }
+  | binary '%' binary         { $$ = check_int_binary($1, $3, @2.first_line); }
+  | unary %prec '='           { $$ = $1; }
+  | binary LOGICAL_AND binary { $$ = check_int_binary($1, $3, @2.first_line); }
+  | binary LOGICAL_OR binary  { $$ = check_int_binary($1, $3, @2.first_line); }
   ;
 
 unary
-  : '(' expr ')'                                          { }
-  | INTEGER_CONST                                         { }
-  | CHAR_CONST                                            { }
-  | STRING                                                { }
-  | ID                                                    { }
-  | '-' unary %prec '!'                                   { }
-  | '!' unary                                             { }
-  | unary INCOP %prec STRUCTOP                              { }
-  | unary DECOP %prec STRUCTOP                           { }
-  | INCOP unary %prec '!'                                 { }
-  | DECOP unary %prec '!'                                 { }
-  | '&' unary                                             { }
-  | '*' unary %prec '!'                                   { }
-  | unary '[' expr ']' %prec STRUCTOP                         { }
-  | unary '.' ID %prec STRUCTOP                               { }
-  | unary STRUCTOP ID                                     { }
-  | unary '(' args ')' %prec STRUCTOP                         { }
-  | unary '(' ')'                                         { }
-  | SYM_NULL                                              { }
+  : '(' expr ')'   { $$ = $2; }
+  | INTEGER_CONST  { $$ = make_const(inttype, $1);}
+  | CHAR_CONST     { $$ = make_const(chartype, 0);}
+  | STRING         { $$ = make_const(make_ptr(chartype), 0);}
+  | ID                                                    {
+    $$ = lookup($1);
+    if (lookup($1) == NULL) error_undeclared(@1.first_line);
+  }
+| '-' unary %prec '!'                 { $$ = check_int_unary($2, @1.first_line); }
+  | '!' unary                           { $$ = check_int_unary($2, @1.first_line); }
+  | unary INCOP %prec STRUCTOP          { $$ = check_incdec($1, @2.first_line); }
+  | unary DECOP %prec STRUCTOP          { $$ = check_incdec($1, @2.first_line); }
+  | INCOP unary %prec '!'                { $$ = check_incdec($2, @1.first_line); }
+  | DECOP unary %prec '!'                { $$ = check_incdec($2, @1.first_line); }
+  | '&' unary                           { $$ = check_addressof($2, @1.first_line); }
+  | '*' unary %prec '!'                  { $$ = check_indirection($2, @1.first_line); }
+  | unary '[' expr ']' %prec STRUCTOP   { $$ = check_subscript($1, $3, @2.first_line); }
+  | unary '.' ID %prec STRUCTOP         { $$ = NULL; }
+  | unary STRUCTOP ID                   { $$ = NULL; }
+  | unary '(' args ')' %prec STRUCTOP   { $$ = NULL; }
+  | unary '(' ')'                       { $$ = NULL; }
+  | SYM_NULL   {
+     $$ = make_const(nulltype, 0);
+    }
   ;
 
 
